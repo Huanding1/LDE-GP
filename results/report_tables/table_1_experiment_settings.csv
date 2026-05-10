@@ -1,0 +1,10 @@
+﻿item,value
+Benchmark,BBOB-10D
+Dimension,10
+maxFEs,20000
+Traditional BBO baselines,"SHADE, JDE21"
+MetaBBO / learning baselines,"DEDDQN, RLDAS"
+Training functions for DEDDQN/RLDAS,f1-f8
+Testing functions used for four-algorithm comparison,f9-f24
+Testing runs,"SHADE=51, JDE21=51, DEDDQN=51, RLDAS=51"
+Important note,SHADE/JDE21 were run on all 24 functions; four-algorithm table uses only f9-f24 for fair comparison.

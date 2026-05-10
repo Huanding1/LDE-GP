@@ -1,0 +1,32 @@
+BBOB-10D benchmark summary report
+=================================
+
+Repo root: E:\第四次汇报\博后\LDE-GP
+Test functions: f9-f24
+
+DEDDQN vs RLDAS winners by mean_best_cost:
+  RLDAS: 12
+  DEDDQN: 4
+
+Four-algorithm winners on test set f9-f24 by mean_best_cost:
+  SHADE: 11
+  RLDAS: 4
+  JDE21: 1
+
+Per-function best algorithm:
+  f09: SHADE (4.3736E-01)
+  f10: SHADE (2.3878E-03)
+  f11: SHADE (1.2983E-11)
+  f12: SHADE (9.8413E-01)
+  f13: SHADE (1.6320E-03)
+  f14: SHADE (4.4682E-08)
+  f15: SHADE (9.0310E+00)
+  f16: SHADE (3.0440E+00)
+  f17: SHADE (7.2099E-04)
+  f18: SHADE (2.7624E-02)
+  f19: RLDAS (1.1206E+00)
+  f20: JDE21 (4.7670E-01)
+  f21: RLDAS (6.6035E-05)
+  f22: RLDAS (7.5779E-01)
+  f23: RLDAS (1.1969E+00)
+  f24: SHADE (2.9838E+01)

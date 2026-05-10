@@ -1,0 +1,4 @@
+﻿algorithm,n_best_functions,total_test_functions,ratio
+SHADE,11,16,0.6875
+RLDAS,4,16,0.25
+JDE21,1,16,0.0625
