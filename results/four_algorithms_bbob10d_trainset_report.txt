@@ -1,0 +1,18 @@
+BBOB-10D trainset f1-f8 four-algorithm report
+================================================
+
+Functions: f1-f8
+Metric: mean_best_cost, lower is better
+
+Four-algorithm winners on f1-f8:
+  SHADE: 8
+
+Per-function best algorithm:
+  f01: SHADE (0.0000E+00)
+  f02: SHADE (3.5001E-03)
+  f03: SHADE (8.2724E+00)
+  f04: SHADE (1.3498E+01)
+  f05: SHADE (0.0000E+00)
+  f06: SHADE (1.6426E-08)
+  f07: SHADE (4.6324E-03)
+  f08: SHADE (2.4924E-02)

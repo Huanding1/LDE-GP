@@ -9,6 +9,8 @@ Outputs:
   results/deddqn_bbob_split_benchmark_train_log.csv
   results/deddqn_bbob_split_benchmark_raw.csv
   results/deddqn_bbob_split_benchmark_curves.csv
+  results/deddqn_bbob10d_trainset_raw.csv
+  results/deddqn_bbob10d_trainset_summary.csv
 """
 
 from __future__ import annotations
@@ -47,9 +49,11 @@ ALGORITHM = "DEDDQN"
 
 TRAIN_FUNCTIONS = [1, 2, 3, 4, 5, 6, 7, 8]
 TEST_FUNCTIONS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+TRAINSET_EVAL_FUNCTIONS = [1, 2, 3, 4, 5, 6, 7, 8]
 
 MAX_FES = 20_000
 TEST_RUNS = 51
+TRAINSET_EVAL_RUNS = 51
 TRAIN_BATCH_SIZE = 16
 TRAIN_STEPS_PER_FUNCTION = 100
 TOTAL_TRAIN_STEPS = len(TRAIN_FUNCTIONS) * TRAIN_STEPS_PER_FUNCTION
@@ -61,6 +65,10 @@ RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 TRAIN_LOG_CSV = RESULTS_DIR / "deddqn_bbob_split_benchmark_train_log.csv"
 RAW_CSV = RESULTS_DIR / "deddqn_bbob_split_benchmark_raw.csv"
 CURVE_CSV = RESULTS_DIR / "deddqn_bbob_split_benchmark_curves.csv"
+TRAINSET_RAW_CSV = RESULTS_DIR / "deddqn_bbob10d_trainset_raw.csv"
+TRAINSET_SUMMARY_CSV = RESULTS_DIR / "deddqn_bbob10d_trainset_summary.csv"
+TRAINSET_COMPARE_CSV = RESULTS_DIR / "deddqn_vs_rldas_trainset_compare.csv"
+RLDAS_TRAINSET_SUMMARY_CSV = RESULTS_DIR / "rldas_bbob10d_trainset_summary.csv"
 
 
 def set_global_seed(seed: int) -> None:
@@ -159,6 +167,46 @@ def curve_from_rollout_cost(cost_obj) -> list[float]:
     return curve
 
 
+def finite_float_values(values) -> list[float]:
+    out = []
+    for value in values:
+        try:
+            x = float(value)
+        except Exception:
+            continue
+        if np.isfinite(x):
+            out.append(x)
+    return out
+
+
+def mean_or_nan(values) -> float:
+    vals = finite_float_values(values)
+    if not vals:
+        return float("nan")
+    return float(np.mean(vals))
+
+
+def std_or_zero(values) -> float:
+    vals = finite_float_values(values)
+    if len(vals) <= 1:
+        return 0.0
+    return float(np.std(vals, ddof=1))
+
+
+def min_or_nan(values) -> float:
+    vals = finite_float_values(values)
+    if not vals:
+        return float("nan")
+    return float(np.min(vals))
+
+
+def max_or_nan(values) -> float:
+    vals = finite_float_values(values)
+    if not vals:
+        return float("nan")
+    return float(np.max(vals))
+
+
 def write_train_log(rows: list[dict]) -> None:
     fields = [
         "algorithm",
@@ -255,6 +303,167 @@ def train_agent(agent, cfg) -> list[dict]:
     return train_rows
 
 
+def write_trainset_summary(raw_rows: list[dict], summary_path: Path) -> None:
+    fields = [
+        "algorithm",
+        "function_id",
+        "n_runs",
+        "mean_best_cost",
+        "std_best_cost",
+        "best_best_cost",
+        "worst_best_cost",
+        "mean_final_cost",
+        "std_final_cost",
+    ]
+    by_function: dict[int, list[dict]] = {}
+    for row in raw_rows:
+        by_function.setdefault(int(row["function_id"]), []).append(row)
+
+    with summary_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        for function_id in sorted(by_function):
+            rows = by_function[function_id]
+            best_costs = [r.get("best_cost", "nan") for r in rows]
+            final_costs = [r.get("final_cost", "nan") for r in rows]
+            writer.writerow(
+                {
+                    "algorithm": ALGORITHM,
+                    "function_id": function_id,
+                    "n_runs": len(rows),
+                    "mean_best_cost": mean_or_nan(best_costs),
+                    "std_best_cost": std_or_zero(best_costs),
+                    "best_best_cost": min_or_nan(best_costs),
+                    "worst_best_cost": max_or_nan(best_costs),
+                    "mean_final_cost": mean_or_nan(final_costs),
+                    "std_final_cost": std_or_zero(final_costs),
+                }
+            )
+
+
+def read_summary(path: Path) -> dict[int, dict[str, str]]:
+    with path.open("r", newline="", encoding="utf-8-sig") as f:
+        return {int(row["function_id"]): row for row in csv.DictReader(f)}
+
+
+def write_trainset_compare_if_available(compare_path: Path = TRAINSET_COMPARE_CSV) -> None:
+    if not TRAINSET_SUMMARY_CSV.exists() or not RLDAS_TRAINSET_SUMMARY_CSV.exists():
+        print(
+            "[SKIP] Trainset compare not generated yet because both "
+            "DEDDQN and RLDAS trainset summaries are required."
+        )
+        return
+
+    deddqn = read_summary(TRAINSET_SUMMARY_CSV)
+    rldas = read_summary(RLDAS_TRAINSET_SUMMARY_CSV)
+    fields = [
+        "function_id",
+        "DEDDQN_mean_best_cost",
+        "DEDDQN_std_best_cost",
+        "RLDAS_mean_best_cost",
+        "RLDAS_std_best_cost",
+        "better_algorithm",
+        "difference_DEDDQN_minus_RLDAS",
+        "ratio_DEDDQN_over_RLDAS",
+    ]
+    with compare_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        for function_id in sorted(set(deddqn) & set(rldas)):
+            d_mean = float(deddqn[function_id]["mean_best_cost"])
+            r_mean = float(rldas[function_id]["mean_best_cost"])
+            if d_mean < r_mean:
+                better = "DEDDQN"
+            elif r_mean < d_mean:
+                better = "RLDAS"
+            else:
+                better = "Tie"
+            writer.writerow(
+                {
+                    "function_id": function_id,
+                    "DEDDQN_mean_best_cost": d_mean,
+                    "DEDDQN_std_best_cost": deddqn[function_id]["std_best_cost"],
+                    "RLDAS_mean_best_cost": r_mean,
+                    "RLDAS_std_best_cost": rldas[function_id]["std_best_cost"],
+                    "better_algorithm": better,
+                    "difference_DEDDQN_minus_RLDAS": d_mean - r_mean,
+                    "ratio_DEDDQN_over_RLDAS": d_mean / r_mean if abs(r_mean) > 1e-300 else float("nan"),
+                }
+            )
+    print(f"[OK] Trainset compare saved to: {compare_path}")
+
+
+def evaluate_trainset(
+    agent,
+    cfg,
+    *,
+    functions: list[int] | None = None,
+    runs: int | None = None,
+    raw_path: Path = TRAINSET_RAW_CSV,
+    summary_path: Path = TRAINSET_SUMMARY_CSV,
+    compare_path: Path = TRAINSET_COMPARE_CSV,
+) -> None:
+    functions = TRAINSET_EVAL_FUNCTIONS if functions is None else functions
+    runs = TRAINSET_EVAL_RUNS if runs is None else runs
+    raw_fields = [
+        "algorithm",
+        "function_id",
+        "run_id",
+        "seed",
+        "dimension",
+        "maxFEs",
+        "final_cost",
+        "best_cost",
+        "return",
+        "fes",
+        "train_functions",
+        "test_functions",
+    ]
+
+    raw_rows: list[dict] = []
+    with raw_path.open("w", newline="", encoding="utf-8") as raw_f:
+        raw_writer = csv.DictWriter(raw_f, fieldnames=raw_fields)
+        raw_writer.writeheader()
+        print()
+        print(f"[TRAINSET-EVAL] Start evaluating trained {ALGORITHM} on f1-f8...")
+        for function_id in functions:
+            for run_id in range(runs):
+                seed = BASE_SEED + 500_000 + function_id * 1000 + run_id
+                set_global_seed(seed)
+                problem = make_single_problem(function_id, seed)
+                print(
+                    f"[{ALGORITHM}][TRAINSET] function={function_id:02d}, "
+                    f"run={run_id + 1}/{runs}, seed={seed}"
+                )
+                res = minimal_rollout(agent, cfg, problem, DEDDQN_Optimizer, seed=seed)
+                final_cost, best_cost = rollout_cost_summary(res.get("cost"))
+                cost_curve = curve_from_rollout_cost(res.get("cost"))
+                if cost_curve:
+                    final_cost = float(cost_curve[-1])
+                    best_cost = float(min(cost_curve))
+                row = {
+                    "algorithm": ALGORITHM,
+                    "function_id": function_id,
+                    "run_id": run_id,
+                    "seed": seed,
+                    "dimension": DIM,
+                    "maxFEs": MAX_FES,
+                    "final_cost": final_cost,
+                    "best_cost": best_cost,
+                    "return": scalar_from_obj(res.get("return", float("nan"))),
+                    "fes": scalar_from_obj(res.get("fes", float("nan"))),
+                    "train_functions": str(TRAIN_FUNCTIONS),
+                    "test_functions": str(TEST_FUNCTIONS),
+                }
+                raw_rows.append(row)
+                raw_writer.writerow(row)
+
+    write_trainset_summary(raw_rows, summary_path)
+    print(f"[OK] Trainset raw saved to: {raw_path}")
+    print(f"[OK] Trainset summary saved to: {summary_path}")
+    write_trainset_compare_if_available(compare_path)
+
+
 def main() -> None:
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     set_global_seed(BASE_SEED)
@@ -275,6 +484,23 @@ def main() -> None:
     train_rows = train_agent(agent, cfg)
     write_train_log(train_rows)
     print(f"[OK] Train log saved to: {TRAIN_LOG_CSV}")
+
+    evaluate_trainset(agent, cfg)
+
+    if RAW_CSV.exists() or CURVE_CSV.exists():
+        print()
+        print(
+            "[SKIP] Existing f9-f24 testset result file(s) found; "
+            "preserving current testset raw/curves and not overwriting them."
+        )
+        print(f"Existing raw path: {RAW_CSV}")
+        print(f"Existing curve path: {CURVE_CSV}")
+        print()
+        print("Done.")
+        print(f"Train log saved to: {TRAIN_LOG_CSV}")
+        print(f"Trainset raw saved to: {TRAINSET_RAW_CSV}")
+        print(f"Trainset summary saved to: {TRAINSET_SUMMARY_CSV}")
+        return
 
     raw_fields = [
         "algorithm",
